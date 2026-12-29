@@ -148,7 +148,11 @@ WikiText-2 Token PPL (`seqlen=2048`, `T6.6` static NV scale, `MXFP8` attn BMMs):
   - `50% NV`: **`20.449 dB`** (`1194.1 fJ/MAC`, **−14.8% energy** vs All-NV, matching All-NV SQNR within `0.025 dB`)
   - `70% NV`: **`20.630 dB`** (`1313.5 fJ/MAC`, **−6.3% energy** and **`+0.156 dB` higher** SQNR than All-NV `20.474 dB`)
   - `100% NV`: `20.474 dB` (`1401.5 fJ/MAC`)
-- **`K8.5` Attention-K Bias Generalization to 7B (`item3_qwen7b`, 32 windows `@2048`):**
-  - `BF16`: **`6.72`**
-  - `MXFP4 RTN` (`MXFP8` attn BMMs): `140.49` | `NVFP4 RTN` (`MXFP8` attn BMMs): `109.12`
-  - Confirms that the Qwen2 layer-0 `k_proj` bias outlier pathology (`K8.5`, previously observed on `Qwen2-1.5B` where `MXFP8` attn gave `182.34 / 125.39` vs `13.00 / 11.61` with `BF16` attn) persists at 7B scale and requires keeping layer-0 K in BF16.
+- **7B WikiText-2 Token PPL (`item3_qwen7b` & `item3_qwen7b_bf16attn`, 32 windows `@2048`):**
+
+| Attention Policy | `BF16` | `MXFP4 RTN` | `NVFP4 RTN` (`T6.6`) | `MXINT8 RTN` |
+|---|---|---|---|---|
+| `MXFP8` BMMs *(protocol row, `K8.5`)* | 6.72 | 140.49 | 109.12 | — |
+| **`BF16` BMMs** *(clean linear eval)* | **6.72** | **8.05** (`+1.33`) | **7.20** (`+0.48`, **−64% gap**) | **6.73** (**`+0.01`**, lossless!) |
+
+  - Confirms both that the Qwen2 layer-0 `k_proj` bias pathology (`K8.5`) persists at 7B (`140.49 → 8.05`, `109.12 → 7.20`) and that with clean attention BMMs, `NVFP4` eliminates 64% of `MXFP4`'s quantization gap while `MXINT8` (`v2_hybrid_i8_p16`) is essentially lossless (`6.73` vs `6.72`).

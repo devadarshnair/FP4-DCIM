@@ -1,0 +1,5 @@
+mode,model,config,hi_frac,wt2_token_ppl,hier_wt2_8win_ppl,zs_avg
+7b_scale,qwen2.5-7b,bf16_bf16,0.0,6.716927166545735,,
+7b_scale,qwen2.5-7b,mxfp4_rtn_bf16,0.0,8.048796098621679,,
+7b_scale,qwen2.5-7b,nvfp4_rtn_bf16,1.0,7.196582124529951,,
+7b_scale,qwen2.5-7b,mxint8_rtn_bf16,1.0,6.726735491794455,,
