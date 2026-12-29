@@ -257,7 +257,7 @@ def main() -> int:
     if not args.skip_7b and args.scale_model:
         run_scale_7b(
             args.scale_model, specs, wt2, args.seqlen, args.max_windows,
-            args.lmeval, args.device, args.out, rows,
+            args.attn_policy, args.lmeval, args.device, args.out, rows,
         )
     return 0
 
