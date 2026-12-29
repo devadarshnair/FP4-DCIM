@@ -1,0 +1,4 @@
+model,config,nv_frac,wt2_token_ppl,c4_token_ppl,e_macro_nvg1_fj_mac,e_with_bundle_fj_mac,e_saving_vs_all_nv_pct
+smollm2-360m,bf16,0.0,11.684223357269238,16.892095845317982,,,
+smollm2-360m,learned_nv@0.0,0.0,22.86382363873397,32.985260733590124,841.0,955.43,39.99
+smollm2-360m,learned_nv@0.5,0.5059,18.73062689049987,27.513601809003724,1124.54,1375.6,19.76

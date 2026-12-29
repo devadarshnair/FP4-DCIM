@@ -1,0 +1,3 @@
+model,pair,budget,int8_frac,wt2_token_ppl,c4_token_ppl,hier_wt2_8win_ppl
+qwen2-1.5b,mxfp4+mxint8,0.2,0.2041,11.56588760463583,15.981851210862255,13.627906758956248
+qwen2-1.5b,mxfp4+mxint8,1.0,1.0,10.653252359431317,14.618794286007258,

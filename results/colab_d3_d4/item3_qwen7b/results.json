@@ -1,0 +1,32 @@
+[
+  {
+    "mode": "7b_scale",
+    "model": "qwen2.5-7b",
+    "config": "bf16",
+    "hi_frac": 0.0,
+    "wt2_token_ppl": 6.716927166545735,
+    "hier_wt2_8win_ppl": null,
+    "zs_avg": null,
+    "zs": null
+  },
+  {
+    "mode": "7b_scale",
+    "model": "qwen2.5-7b",
+    "config": "mxfp4_rtn",
+    "hi_frac": 0.0,
+    "wt2_token_ppl": 140.4866844923386,
+    "hier_wt2_8win_ppl": null,
+    "zs_avg": null,
+    "zs": null
+  },
+  {
+    "mode": "7b_scale",
+    "model": "qwen2.5-7b",
+    "config": "nvfp4_rtn",
+    "hi_frac": 1.0,
+    "wt2_token_ppl": 109.12445910613715,
+    "hier_wt2_8win_ppl": null,
+    "zs_avg": null,
+    "zs": null
+  }
+]

@@ -1,0 +1,10 @@
+mode,model,config,hi_frac,wt2_token_ppl,hier_wt2_8win_ppl,zs_avg
+gptq,smollm2-360m,mxfp4_gptq,0.0,19.10497425485974,,
+gptq,smollm2-360m,nvfp4_gptq,1.0,13.697482513752343,,
+gptq,smollm2-360m,nvfp4_gptq_4over6,1.0,13.222833685116536,,
+gptq,qwen2.5-0.5b,mxfp4_gptq,0.0,21.69698662404333,,
+gptq,qwen2.5-0.5b,nvfp4_gptq,1.0,16.299343270870978,,
+gptq,qwen2.5-0.5b,nvfp4_gptq_4over6,1.0,15.813226756281548,,
+gptq,llama-3.2-1b,mxfp4_gptq,0.0,13.947479180865866,,
+gptq,llama-3.2-1b,nvfp4_gptq,1.0,11.83952745742926,,
+gptq,llama-3.2-1b,nvfp4_gptq_4over6,1.0,11.330413133345191,,
