@@ -39,6 +39,23 @@ def mx_int(x: torch.Tensor, rule: str = "ocp_v11"):
     return (q * 2).to(torch.float32), xexp
 
 
+def i8_int(x: torch.Tensor, rule: str = "ocp_v11"):
+    """MXINT8 quantization -> (signed ints [-127, 127] as float32 (..., nb, 32), block exponent int64 (..., nb))."""
+    v = x.to(torch.float64).reshape(*x.shape[:-1], x.shape[-1] // 32, 32)
+    amax = v.abs().amax(-1)
+    e = _floor_log2(amax)
+    frac = amax / torch.ldexp(torch.ones_like(amax), e)
+    adj = {
+        "ocp_floor": torch.zeros_like(e),
+        "ocp_v11": (frac >= (127.5 / 64.0)).to(torch.int64),
+        "rceil": (frac > (127.0 / 64.0)).to(torch.int64),
+    }[rule]
+    xexp = torch.clamp(torch.where(amax > 0, e + adj, torch.full_like(e, -127)), -127, 127)
+    s = torch.ldexp(torch.ones_like(amax), xexp)[..., None]
+    q = torch.clamp(torch.round(v.abs() / s * 64.0), max=127.0) * torch.sign(v)
+    return q.to(torch.float32), xexp
+
+
 def nv_int(x: torch.Tensor, convention: str = "hw", tensor_amax: float | None = None):
     """NVFP4 -> (ints ×2 float32 (..., nb, 16), scale significand u int64, exponent k int64, s_dec float).
 
@@ -84,13 +101,14 @@ def block_terms(xi, wi, x_meta, w_meta, fmt: str):
     with no_tf32():
         s = torch.einsum("tbk,nbk->tnb", xi, wi)  # exact integer sums in fp32
     s = s.round().to(torch.int64)
-    if fmt == "mxfp4":
+    if fmt in ("mxfp4", "mxint8"):
         ex, ew = x_meta, w_meta
         p = s
     else:
         (ux, ex), (uw, ew) = x_meta, w_meta
         p = s * ux[:, None, :] * uw[None, :, :]
-    e = ex[:, None, :] + ew[None, :, :] - 2
+    off = -12 if fmt == "mxint8" else -2
+    e = ex[:, None, :] + ew[None, :, :] + off
     return p, e, ex, ew
 
 
@@ -115,7 +133,8 @@ def accumulate(p, e, ex, ew, mode, int_bits: int) -> torch.Tensor:
         tiles = []
         for s in range(0, nb, tb):
             pt, et = p[..., s : s + tb], e[..., s : s + tb]
-            anchor = ex[:, s : s + tb].amax(-1)[:, None] + ew[:, s : s + tb].amax(-1)[None, :] - 2
+            off = -12 if int_bits == 20 else -2
+            anchor = ex[:, s : s + tb].amax(-1)[:, None] + ew[:, s : s + tb].amax(-1)[None, :] + off
             lsb = anchor + int_bits + guard - mode.window + 1
             sh = et - lsb[..., None]
             term = torch.where(sh >= 0, pt << sh.clamp(0, 62), pt >> (-sh).clamp(0, 63))
@@ -167,7 +186,7 @@ def accumulate(p, e, ex, ew, mode, int_bits: int) -> torch.Tensor:
 # For Window/Hier the slow path truncates terms below the window LSB; if no non-zero term lies below it
 # (condition B), the window accumulator equals the exact tile sum. Rows violating A or B use the slow path,
 # so results are bit-identical to the slow path by construction (tests/kernels/test_torch_accum_fast.py).
-_PMAX = {"mxfp4": 144.0, "nvfp4": 144.0 * 225.0}  # max |element-int product| (ints ×2; NV × u_x·u_w)
+_PMAX = {"mxfp4": 144.0, "nvfp4": 144.0 * 225.0, "mxint8": 127.0 * 127.0}  # max |element-int product| (ints ×2; NV × u_x·u_w)
 
 
 def _scaled(ints, exp, sig):
@@ -208,12 +227,13 @@ def _fast_accumulate(xi, ex, xs, wi, ew, ws, mode, int_bits, fmt):
         sw, bw = _spreads(ew[:, s0:s1], w_nz[:, s0:s1])
         log_k = math.log2((s1 - s0) * bs * _PMAX[fmt])
         ok &= (log_k + sx.double() + float(sw.max()) < 52.0)  # condition A (1 bit margin)
+        off = -12 if fmt == "mxint8" else -2
         with no_tf32():
-            v = (X[:, s0:s1].reshape(t, -1) @ W[:, s0:s1].reshape(W.shape[0], -1).T) * 0.25
+            v = (X[:, s0:s1].reshape(t, -1) @ W[:, s0:s1].reshape(W.shape[0], -1).T) * (2.0 ** off)
         if window is not None:
             width, guard = window
             ok &= (bx + int(bw.max()) <= width - int_bits - guard - 1)  # condition B: no truncated term
-            anchor = ex[:, s0:s1].amax(-1)[:, None] + ew[:, s0:s1].amax(-1)[None, :] - 2
+            anchor = ex[:, s0:s1].amax(-1)[:, None] + ew[:, s0:s1].amax(-1)[None, :] + off
             lsb = anchor + int_bits + guard - width + 1
             acc = torch.ldexp(v, -lsb)
             lim = float(1 << (width - 1))
@@ -237,14 +257,14 @@ def _block_sum(xi, wi, b, xs, ws):
     return s if xs is None else s * xs[:, b, None] * ws[None, :, b]
 
 
-def _blockloop_accumulate(xi, ex, xs, wi, ew, ws, mode, int_bits):
+def _blockloop_accumulate(xi, ex, xs, wi, ew, ws, mode, int_bits, off=-2):
     """Same semantics and operation order as `accumulate`, one block at a time (no (T, N, nb) tensor)."""
     t, nb, _ = xi.shape
     n = wi.shape[0]
     dev = xi.device
 
     def e_of(b):
-        return ex[:, b, None] + ew[None, :, b] - 2
+        return ex[:, b, None] + ew[None, :, b] + off
 
     if isinstance(mode, Exact):  # float64 sum in block order (matches accumulate's .sum(-1) only if exact)
         raise TypeError("Exact uses the GEMM path or the reference path")
@@ -260,7 +280,7 @@ def _blockloop_accumulate(xi, ex, xs, wi, ew, ws, mode, int_bits):
         guard = mode.guard if mode.guard is not None else max(1, math.ceil(math.log2(max(tb, 2))))
         tiles = []
         for s in range(0, nb, tb):
-            anchor = ex[:, s : s + tb].amax(-1)[:, None] + ew[:, s : s + tb].amax(-1)[None, :] - 2
+            anchor = ex[:, s : s + tb].amax(-1)[:, None] + ew[:, s : s + tb].amax(-1)[None, :] + off
             lsb = anchor + int_bits + guard - mode.window + 1
             acc = torch.zeros((t, n), dtype=torch.int64, device=dev)
             for b in range(s, min(s + tb, nb)):
@@ -329,6 +349,9 @@ def linear_l1(
     if fmt == "mxfp4":
         xi, xm = mx_int(x2, rule)
         post, int_bits = 1.0, 14
+    elif fmt == "mxint8":
+        xi, xm = i8_int(x2, rule)
+        post, int_bits = 1.0, 20
     else:
         xi, ux, kx, xs = nv_int(x2, nv_conv, x_tensor_amax)
         xm = (ux, kx)
@@ -338,7 +361,7 @@ def linear_l1(
         )
     n = w_ints.shape[0]
     if fast and isinstance(mode, (Exact, Window, Hier)):
-        if fmt == "mxfp4":
+        if fmt in ("mxfp4", "mxint8"):
             y, ok = _fast_accumulate(xi, xm, None, w_ints, w_meta, None, mode, int_bits, fmt)
         else:
             y, ok = _fast_accumulate(xi, kx, ux, w_ints, w_meta[1], w_meta[0], mode, int_bits, fmt)
@@ -347,7 +370,7 @@ def linear_l1(
             stats["fast_rows"] = stats.get("fast_rows", 0) + int(ok.sum())
         bad = (~ok).nonzero().flatten()
         if bad.numel():  # same integer operands (same NV tensor scale)
-            xm_b = xm[bad] if fmt == "mxfp4" else (xm[0][bad], xm[1][bad])
+            xm_b = xm[bad] if fmt in ("mxfp4", "mxint8") else (xm[0][bad], xm[1][bad])
             if isinstance(mode, Exact):  # float64 block-order sum: keep the reference semantics
                 y[bad] = _slow_accumulate(xi[bad], xm_b, w_ints, w_meta, fmt, mode, int_bits, chunk)
             else:
@@ -363,7 +386,9 @@ def linear_l1(
 
 def _blockloop(xi, xm, w_ints, w_meta, fmt, mode, int_bits):
     if fmt == "mxfp4":
-        return _blockloop_accumulate(xi, xm, None, w_ints, w_meta, None, mode, int_bits)
+        return _blockloop_accumulate(xi, xm, None, w_ints, w_meta, None, mode, int_bits, -2)
+    if fmt == "mxint8":
+        return _blockloop_accumulate(xi, xm, None, w_ints, w_meta, None, mode, int_bits, -12)
     return _blockloop_accumulate(xi, xm[1], xm[0], w_ints, w_meta[1], w_meta[0], mode, int_bits)
 
 
@@ -374,11 +399,11 @@ def _slow_accumulate(xi, xm, w_ints, w_meta, fmt, mode, int_bits, chunk):
     for c0 in range(0, n, chunk):
         wm = (
             w_meta[c0 : c0 + chunk]
-            if fmt == "mxfp4"
+            if fmt in ("mxfp4", "mxint8")
             else (w_meta[0][c0 : c0 + chunk], w_meta[1][c0 : c0 + chunk])
         )
         p, e, ex, ew = block_terms(xi, w_ints[c0 : c0 + chunk], xm, wm, fmt)
         outs.append(
-            accumulate(p, e, ex if fmt == "mxfp4" else xm[1], ew if fmt == "mxfp4" else wm[1], mode, int_bits)
+            accumulate(p, e, ex if fmt in ("mxfp4", "mxint8") else xm[1], ew if fmt in ("mxfp4", "mxint8") else wm[1], mode, int_bits)
         )
     return torch.cat(outs, dim=1)

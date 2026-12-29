@@ -16,7 +16,7 @@ import torch
 from torch import nn
 
 from ..kernels.fakequant import no_tf32
-from ..kernels.torch_quant import fq_mxfp4, fq_mxfp6, fq_mxfp8, fq_nvfp4
+from ..kernels.torch_quant import fq_mxfp4, fq_mxfp6, fq_mxfp8, fq_mxint8, fq_nvfp4
 from .config import CIMConfig
 
 NV_ACT_SCALES = ("dynamic", "static")
@@ -32,6 +32,8 @@ def fake_quant(x: torch.Tensor, cfg: CIMConfig, tensor_amax: float | None = None
         return fq_mxfp6(x, cfg.scale_rule)
     if cfg.fmt == "mxfp8":  # E4M3 elements (MIDAS Fig. 1(b) 8-bit point; e25)
         return fq_mxfp8(x, cfg.scale_rule)
+    if cfg.fmt == "mxint8":
+        return fq_mxint8(x, cfg.scale_rule)
     if cfg.fmt == "mxint4":  # D2 surrogate MXINT4-SM (docs/spec/d2_int4_contract.md)
         from ..formats.int4 import fq_mxint4
 
@@ -50,7 +52,7 @@ class CIMLinear(nn.Linear):
             w = w.t()
         out_f, in_f = w.shape
         block = 16 if cfg.fmt == "nvfp4" else 32
-        if cfg.backend == "l1" and cfg.fmt not in ("mxfp4", "nvfp4"):
+        if cfg.backend == "l1" and cfg.fmt not in ("mxfp4", "nvfp4", "mxint8"):
             raise ValueError(f"l1 backend models the FP4 macro only (got {cfg.fmt})")
         if cfg.fmt != "bf16" and in_f % block:
             raise ValueError(f"in_features {in_f} not a multiple of the {cfg.fmt} block {block}")
@@ -67,10 +69,13 @@ class CIMLinear(nn.Linear):
             if base.bias is not None:
                 self.bias.copy_(base.bias.detach())
             if cfg.backend == "l1":  # integer operands for the exact accumulation path
-                from ..kernels.torch_accum import mx_int, nv_int
+                from ..kernels.torch_accum import i8_int, mx_int, nv_int
 
                 if cfg.fmt == "mxfp4":
                     wi, wm = mx_int(w.float(), cfg.scale_rule)
+                    self._l1 = (wi, wm, 1.0)
+                elif cfg.fmt == "mxint8":
+                    wi, wm = i8_int(w.float(), cfg.scale_rule)
                     self._l1 = (wi, wm, 1.0)
                 else:
                     wi, uw, kw, ws = nv_int(w.float(), cfg.nv_convention)

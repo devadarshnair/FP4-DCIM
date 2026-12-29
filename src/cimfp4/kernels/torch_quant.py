@@ -130,3 +130,21 @@ def fq_mxfp6(x: torch.Tensor, rule: str = "ocp_v11") -> torch.Tensor:
     xexp = torch.clamp(torch.where(amax > 0, e - 4 + adj, torch.full_like(e, -127)), -127, 127)
     s = torch.ldexp(torch.ones_like(amax), xexp)[..., None]
     return (_rne_e3m2(v / s) * s).reshape(shape).to(dtype)
+
+
+def fq_mxint8(x: torch.Tensor, rule: str = "ocp_v11") -> torch.Tensor:
+    """MXINT8 (1.6 fixed-point, |q| <= 127/64, block 32, UE8M0) fake-quant. Matches formats.mxint8."""
+    shape, dtype = x.shape, x.dtype
+    v = x.to(_work_dtype(x)).reshape(*shape[:-1], shape[-1] // 32, 32)
+    amax = v.abs().amax(-1)
+    e = _floor_log2(amax)
+    frac = amax / torch.ldexp(torch.ones_like(amax), e)
+    adj = {
+        "ocp_floor": torch.zeros_like(e),
+        "ocp_v11": (frac >= (127.5 / 64.0)).to(torch.int64),
+        "rceil": (frac > (127.0 / 64.0)).to(torch.int64),
+    }[rule]
+    xexp = torch.clamp(torch.where(amax > 0, e + adj, torch.full_like(e, -127)), -127, 127)
+    s = torch.ldexp(torch.ones_like(amax), xexp)[..., None]
+    q = torch.clamp(torch.round(v.abs() / s * 64.0), max=127.0) * torch.sign(v) / 64.0
+    return (q * s).reshape(shape).to(dtype)
