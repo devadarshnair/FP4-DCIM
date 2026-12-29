@@ -119,7 +119,7 @@ except ImportError:
     pass
 
 
-def _run(suite, tmp_path, ndots=200, seed=0):
+def _run(suite, tmp_path, ndots=200, seed=0, sm_stage2=0):
     pytest.importorskip("cocotb")
     from cocotb_tools.runner import get_results, get_runner
 
@@ -135,7 +135,7 @@ def _run(suite, tmp_path, ndots=200, seed=0):
         build_dir=tmp_path / "b",
         always=True,
         includes=[REPO_ROOT / "rtl/include"],
-        parameters={"GUARD": GUARD},
+        parameters={"GUARD": GUARD, "SM_STAGE2": sm_stage2},
         build_args=["-Wno-fatal"],
     )
     xml = runner.test(
@@ -171,3 +171,8 @@ def test_nv_random(tmp_path):
 @pytest.mark.slow
 def test_nv_random_1e5(tmp_path):
     _run("random", tmp_path, ndots=2000, seed=5)  # ~2000 dots x ~50 ops avg ≈ 1e5 ops
+
+
+@needs
+def test_nv_random_sm_stage2(tmp_path):
+    _run("random", tmp_path, ndots=200, sm_stage2=1)

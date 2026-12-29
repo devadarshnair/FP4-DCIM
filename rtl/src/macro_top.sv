@@ -7,7 +7,8 @@ module macro_top #(
   parameter int GUARD = 7,
   parameter int STORE = `CIM_STORE_SRAM,
   parameter int LEAF  = `CIM_LEAF_FP4,    // CIM_LEAF_GENERIC: generic INT5 leaf datapath (as in dpu_macro)
-  parameter int NV_GATE = 0               // 1: NV clock gating + operand isolation (docs/spec/nv_gate.md)
+  parameter int NV_GATE = 0,              // 1: NV clock gating + operand isolation (docs/spec/nv_gate.md)
+  parameter int SM_STAGE2 = 0             // 1: sign-magnitude Stage-2 NV multiply (column.sv)
 ) (
   input  logic                         clk,
   input  logic                         rst_n,
@@ -108,7 +109,7 @@ module macro_top #(
   for (genvar c = 0; c < 32; c++) begin : g_col
     logic [SCW-1:0] sc;
     assign sc = sc_rf[(int'(cur_set)*32 + c)*SCW +: SCW];
-    column #(.GUARD(GUARD), .LEAF(LEAF), .NV_GATE(NV_GATE)) u_col (
+    column #(.GUARD(GUARD), .LEAF(LEAF), .NV_GATE(NV_GATE), .SM_STAGE2(SM_STAGE2)) u_col (
       .clk, .rst_n, .in_valid(fire), .acc_clear(op_clear),
       .xp_bus, .xp3_bus, .xs_bus,
       .w_bus(w_active[(c/4)*512 + (c%4)*128 +: 128]),

@@ -16,9 +16,15 @@ COMMON = ["rtl/gen/col_tree_oc_w9_r32.sv", "rtl/gen/col_tree_unsigned_w1_r32.sv"
           "rtl/src/column.sv", "rtl/src/wset_latch.sv", "rtl/src/wset_sram.sv"]
 DESIGNS = {
     "v2_sram_m16": ("column_top", COMMON + ["rtl/src/column_top.sv"]),
+    "v2_sram_m16_sm": ("column_top", COMMON + ["rtl/src/column_top.sv"]),
+    "v2_hybrid_i8_p16": ("hybrid_column_top", COMMON + ["rtl/src/col_mxint8.sv", "rtl/src/hybrid_column_top.sv"]),
     "bs_int5": ("bs_column_top", COMMON + ["rtl/baselines/bitserial_int5/bs_column.sv",
                                            "rtl/baselines/bitserial_int5/bs_column_top.sv"]),
     "dpu": ("dpu_column", COMMON + ["rtl/src/column_top.sv", "rtl/baselines/digital_mac/dpu_column.sv"]),
+}
+PARAMS = {
+    "v2_sram_m16_sm": ["NV_GATE=1", "SM_STAGE2=1"],
+    "v2_hybrid_i8_p16": ["NV_GATE=1", "SM_STAGE2=1", "I8_PAR=16"],
 }
 
 ap = argparse.ArgumentParser()
@@ -37,7 +43,7 @@ ap.add_argument("--signoff", action="store_true", help="KLayout DRC via flows/pn
 a = ap.parse_args()
 top, srcs = DESIGNS[a.design]
 W, H = a.die
-inst = {"v2_sram_m16": "g_sram.u_store.u_sram", "bs_int5": "g_sram.u_store.u_sram", "dpu": "u_lanes.g_sram.u_store.u_sram"}[a.design]
+inst = {"v2_sram_m16": "g_sram.u_store.u_sram", "v2_sram_m16_sm": "g_sram.u_store.u_sram", "v2_hybrid_i8_p16": "g_sram.u_store.u_sram", "bs_int5": "g_sram.u_store.u_sram", "dpu": "u_lanes.g_sram.u_store.u_sram"}[a.design]
 cfg = {
     "DESIGN_NAME": top,
     "VERILOG_FILES": [str(ROOT / s) for s in srcs] + [str(ROOT / "flows/pnr/stubs/sky130_icg_blackbox.v")],
@@ -68,6 +74,8 @@ cfg = {
     "PDN_MACRO_CONNECTIONS": [f"{inst} VPWR VGND vccd1 vssd1"] if inst else [],
     "FP_PDN_VOFFSET": 5, "FP_PDN_HOFFSET": 5,
 }
+if a.design in PARAMS:
+    cfg["SYNTH_PARAMETERS"] = PARAMS[a.design]
 if a.hold_margin is not None:
     cfg["GRT_RESIZER_HOLD_SLACK_MARGIN"] = a.hold_margin
     cfg["PL_RESIZER_HOLD_SLACK_MARGIN"] = a.hold_margin if a.pl_hold_margin is None else a.pl_hold_margin

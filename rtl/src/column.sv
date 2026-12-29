@@ -9,7 +9,8 @@ module column #(
   parameter int W     = `CIM_WINDOW_BITS,
   parameter int GUARD = 7,               // ceil(log2(blocks per dot product)); must match the golden model
   parameter int LEAF  = `CIM_LEAF_FP4,   // CIM_LEAF_FP4 | CIM_LEAF_GENERIC (generic INT5 leaf ablation)
-  parameter int NV_GATE = 0              // 1: clock-gate NV-only pipeline flops + isolate NV-only operands when nv_mode=0 (docs/spec/nv_gate.md)
+  parameter int NV_GATE = 0,             // 1: clock-gate NV-only pipeline flops + isolate NV-only operands when nv_mode=0 (docs/spec/nv_gate.md)
+  parameter int SM_STAGE2 = 0            // 1: sign-magnitude Stage-2 NV multiply (reduces switching energy)
 ) (
   input  logic                      clk,
   input  logic                      rst_n,
@@ -150,8 +151,22 @@ module column #(
   logic signed [W-1:0]  p0_ext, p1_ext;
   assign s0_u = r_h0s + r_h0c;
   assign s1_u = r_h1s + r_h1c;
-  assign p0 = $signed(s0_u) * $signed({1'b0, r_u0});
-  assign p1 = $signed(s1_u) * $signed({1'b0, r_u1});
+  if (SM_STAGE2 != 0) begin : g_sm_stage2
+    logic        s0_neg, s1_neg;
+    logic [11:0] s0_mag, s1_mag;
+    logic [19:0] p0_mag, p1_mag;
+    assign s0_neg = s0_u[12];
+    assign s1_neg = s1_u[12];
+    assign s0_mag = s0_neg ? (12'd0 - s0_u[11:0]) : s0_u[11:0];
+    assign s1_mag = s1_neg ? (12'd0 - s1_u[11:0]) : s1_u[11:0];
+    assign p0_mag = 20'(s0_mag) * 20'(r_u0);
+    assign p1_mag = 20'(s1_mag) * 20'(r_u1);
+    assign p0     = s0_neg ? -$signed({1'b0, p0_mag}) : $signed({1'b0, p0_mag});
+    assign p1     = s1_neg ? -$signed({1'b0, p1_mag}) : $signed({1'b0, p1_mag});
+  end else begin : g_tc_stage2
+    assign p0 = $signed(s0_u) * $signed({1'b0, r_u0});
+    assign p1 = $signed(s1_u) * $signed({1'b0, r_u1});
+  end
   assign p0_ext = {{(W-NB){p0[NB-1]}}, p0};
   assign p1_ext = {{(W-NB){p1[NB-1]}}, p1};
   always_comb begin

@@ -9,7 +9,8 @@ module column_top #(
   parameter int    GUARD = 7,
   parameter int    STORE = `CIM_STORE_SRAM,  // CIM_STORE_SRAM | CIM_STORE_LATCH
   parameter int    LEAF  = `CIM_LEAF_FP4,    // CIM_LEAF_FP4 | CIM_LEAF_GENERIC (generic INT5 leaf, as in dpu_column)
-  parameter int    NV_GATE = 0               // see column.sv / docs/spec/nv_gate.md
+  parameter int    NV_GATE = 0,              // see column.sv / docs/spec/nv_gate.md
+  parameter int    SM_STAGE2 = 0             // see column.sv
 ) (
   input  logic                      clk,
   input  logic                      rst_n,
@@ -108,7 +109,7 @@ module column_top #(
 
   // columns
   for (genvar c = 0; c < NCOL; c++) begin : g_col
-    column #(.GUARD(GUARD), .LEAF(LEAF), .NV_GATE(NV_GATE)) u_col (
+    column #(.GUARD(GUARD), .LEAF(LEAF), .NV_GATE(NV_GATE), .SM_STAGE2(SM_STAGE2)) u_col (
       .clk, .rst_n,
       .in_valid(fire), .acc_clear(op_clear),
       .xp_bus, .xp3_bus, .xs_bus,
